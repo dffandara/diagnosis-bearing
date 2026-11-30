@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnosis Bearing dari Sinyal Getaran</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+:root{--ink:#1B2A38;--deep:#0F3B4C;--teal:#138D90;--amber:#F2A541;--bg:#EAF3F4}
+*{box-sizing:border-box}body{margin:0;font-family:Calibri,Arial,sans-serif;color:var(--ink);background:#fff}
+header{background:var(--deep);color:#fff;padding:14px 24px}header h1{margin:0;font-size:20px}header small{opacity:.8}
+main{display:grid;grid-template-columns:280px 1fr;gap:20px;padding:20px;max-width:1400px;margin:auto}
+aside{background:var(--bg);padding:16px;border-radius:6px;align-self:start}
+label{display:block;font-size:13px;margin:10px 0 3px;font-weight:600}
+input,select{width:100%;padding:6px;border:1px solid #b8cbd0;border-radius:4px}
+button{margin-top:16px;width:100%;padding:10px;border:0;border-radius:4px;background:var(--teal);color:#fff;font-size:15px;cursor:pointer}
+.note{font-size:12px;color:#4a5b66;margin-top:8px}
+.card{border:1px solid #d5e2e5;border-radius:6px;padding:10px;margin-bottom:16px}
+.card h3{margin:0 0 6px;font-size:15px;color:var(--deep)}
+#diag{background:var(--deep);color:#fff;padding:14px 18px;border-radius:6px;margin-bottom:16px}
+#diag b{color:var(--amber);font-size:20px}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:5px 8px;border-bottom:1px solid #e1ebed;text-align:left}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#err{color:#C8553D;font-weight:600;margin-bottom:10px}
+@media(max-width:900px){main{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Diagnosis Kondisi Bearing dari Sinyal Getaran</h1><small>Pengolahan Sistem Digital | Analisis kondisi bearing</small></header>
+<main>
+<aside>
+<label>Sumber data</label>
+<select id="source"><option value="demo">Simulasi</option><option value="upload">Upload .mat (kanal DE)</option></select>
+<div id="demoBox"><label>Kondisi simulasi</label>
+<select id="fault"><option value="normal">Normal</option><option value="outer" selected>Outer Race</option><option value="inner">Inner Race</option><option value="ball">Ball</option></select></div>
+<div id="fileBox" style="display:none"><label>File .mat</label><input type="file" id="file" accept=".mat"></div>
+<label>Sampling rate (Hz)</label><input id="fs" type="number" value="12000">
+<label>RPM (jika tidak ada di file)</label><input id="rpm" type="number" value="1797">
+<label>Panjang segmen (sampel)</label><input id="seglen" type="number" value="12000">
+<label>Band-pass: low (Hz)</label><input id="low" type="number" value="2000">
+<label>Band-pass: high (Hz)</label><input id="high" type="number" value="5000">
+<label>Orde filter</label><input id="order" type="number" value="4">
+<button id="go">Analisis</button>
+<p class="note">Nilai band, orde, dan panjang segmen hanya default sementara; ditentukan lewat eksperimen.</p>
+</aside>
+<section>
+<div id="err"></div>
+<div id="diag" style="display:none"></div>
+<div class="card"><h3>Sinyal raw</h3><div id="p_raw"></div></div>
+<div class="card"><h3>Setelah band-pass</h3><div id="p_filt"></div></div>
+<div class="card"><h3>Envelope</h3><div id="p_env"></div></div>
+<div class="grid2">
+<div class="card"><h3>FFT sinyal raw</h3><div id="p_fraw"></div></div>
+<div class="card"><h3>Envelope spectrum</h3><div id="p_fenv"></div></div></div>
+<div class="card"><h3>Nilai fitur</h3><table id="feat"></table></div>
+<div class="card"><h3>Evaluasi model</h3><div id="evalinfo"></div><div id="p_cm"></div><table id="evalt"></table></div></section></main>
+<script>
+const $=id=>document.getElementById(id);
+const lay=(x,y)=>({margin:{t:10,r:10,b:40,l:50},height:230,xaxis:{title:x},yaxis:{title:y}});
+const line=(id,x,y,xl,yl,color,shapes)=>Plotly.newPlot(id,[{x,y,type:'scatter',mode:'lines',line:{color,width:1}}],{...lay(xl,yl),shapes:shapes||[]},{responsive:true,displayModeBar:false});
+$('source').onchange=()=>{const u=$('source').value=='upload';$('fileBox').style.display=u?'':'none';$('demoBox').style.display=u?'none':''};
+$('go').onclick=async()=>{
+  $('err').textContent='';const fd=new FormData();
+  for(const k of ['source','fault','fs','rpm','seglen','low','high','order'])fd.append(k,$(k).value);
+  if($('file').files[0])fd.append('file',$('file').files[0]);
+  const r=await fetch('/api/analyze',{method:'POST',body:fd});const d=await r.json();
+  if(d.error){$('err').textContent=d.error;return}
+  $('diag').style.display='';
+  $('diag').innerHTML=`Hasil diagnosis: <b>${d.diagnosis}</b><br><small>${d.diag_note}</small>`;
+  line('p_raw',d.t,d.raw,'Waktu (s)','Amplitudo','#4F6D8F');
+  line('p_filt',d.t,d.filt,'Waktu (s)','Amplitudo','#138D90');
+  line('p_env',d.t,d.env,'Waktu (s)','Envelope','#C8553D');
+  line('p_fraw',d.f_raw,d.a_raw,'Frekuensi (Hz)','Amplitudo','#4F6D8F');
+  const cols={BPFO:'#C8553D',BPFI:'#8C6BB1',BSF:'#6C9A7B',FTF:'#999'};
+  const shapes=Object.entries(d.targets).map(([k,v])=>({type:'line',x0:v,x1:v,y0:0,y1:1,yref:'paper',line:{color:cols[k],width:1,dash:'dot'}}));
+  line('p_fenv',d.f_env,d.a_env,'Frekuensi (Hz)','Amplitudo','#0F3B4C',shapes);
+  $('feat').innerHTML='<tr><th>Fitur</th><th>Nilai</th></tr>'+Object.entries(d.features).map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join('')
+    +'<tr><td colspan=2><small>Garis putus-putus di envelope spectrum: '+Object.entries(d.targets).map(([k,v])=>k+' '+v+' Hz').join(', ')+'</small></td></tr>';
+};
+
+fetch('/api/metrics').then(r=>r.json()).then(m=>{
+  if(!m.accuracy&&m.accuracy!==0){$('evalinfo').textContent='Belum ada model. Jalankan train.py.';return}
+  $('evalinfo').innerHTML=`Data: <b>${m.source}</b> | latih ${m.n_train} segmen, uji ${m.n_test} segmen | Accuracy <b>${(m.accuracy*100).toFixed(1)}%</b>`+(m.source!='CWRU'?'<br><b style="color:#C8553D">Model ini dari data simulasi, bukan hasil CWRU.</b>':'');
+  Plotly.newPlot('p_cm',[{z:m.confusion,x:m.labels,y:m.labels,type:'heatmap',colorscale:'Teal',text:m.confusion,texttemplate:'%{text}',showscale:false}],
+    {margin:{t:10,r:10,b:60,l:110},height:300,xaxis:{title:'Prediksi'},yaxis:{title:'Sebenarnya',autorange:'reversed'}},{displayModeBar:false});
+  $('evalt').innerHTML='<tr><th>Kelas</th><th>Precision</th><th>Recall</th><th>F1</th><th>Jumlah</th></tr>'+Object.entries(m.per_class).map(([k,v])=>`<tr><td>${k}</td><td>${v.precision.toFixed(3)}</td><td>${v.recall.toFixed(3)}</td><td>${v['f1-score'].toFixed(3)}</td><td>${v.support}</td></tr>`).join('');
+});
+</script></body></html>
