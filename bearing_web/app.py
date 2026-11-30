@@ -9,6 +9,7 @@ app = Flask(__name__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.path.join(HERE, "model.joblib")
 METRICS = os.path.join(HERE, "metrics.json")
+SAMPLES = os.path.join(HERE, "samples")
 
 
 def thin(a, n=3000):
@@ -18,6 +19,12 @@ def thin(a, n=3000):
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/api/samples")
+def samples():
+    ok = os.path.isdir(SAMPLES)
+    return jsonify(sorted(f for f in os.listdir(SAMPLES) if f.endswith(".mat")) if ok else [])
 
 
 @app.route("/api/metrics")
@@ -31,7 +38,18 @@ def analyze():
         p = request.form
         fs, order, seg = float(p.get("fs", 12000)), int(p.get("order", 4)), int(p.get("seglen", 12000))
         low, high, rpm = float(p.get("low", 2000)), float(p.get("high", 5000)), float(p.get("rpm", 1797))
-        if p.get("source") == "upload" and "file" in request.files:
+        if p.get("source") == "sample":
+            name = os.path.basename(p.get("sample", ""))
+            path = os.path.join(SAMPLES, name)
+            if not name.endswith(".mat") or not os.path.isfile(path):
+                raise ValueError("File contoh tidak ditemukan")
+            x, rpm_file = load_mat(path)
+            rpm, sumber = rpm_file or rpm, "Contoh di server: " + name
+            if "_48k" in name:  # file 48 kHz diturunkan ke 12 kHz
+                x, fs, sumber = resample_poly(x, 12000, 48000), 12000.0, sumber + ", diturunkan ke 12 kHz"
+            else:
+                fs = 12000.0
+        elif p.get("source") == "upload" and "file" in request.files:
             x, rpm_file = load_mat(io.BytesIO(request.files["file"].read()))
             rpm, sumber = rpm_file or rpm, "File upload (kanal DE)"
             if fs != 12000:  # file 48 kHz (mis. Normal CWRU) diturunkan ke 12 kHz
