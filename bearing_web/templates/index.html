@@ -58,7 +58,9 @@ $('go').onclick=async()=>{
   $('err').textContent='';const fd=new FormData();
   for(const k of ['source','fault','fs','rpm','seglen','low','high','order'])fd.append(k,$(k).value);
   if($('file').files[0])fd.append('file',$('file').files[0]);
-  const r=await fetch('/api/analyze',{method:'POST',body:fd});const d=await r.json();
+  let d;try{const r=await fetch('/api/analyze',{method:'POST',body:fd});const t=await r.text();
+    try{d=JSON.parse(t)}catch(e){$('err').textContent='Server membalas HTTP '+r.status+' (bukan data analisis): '+t.slice(0,200);return}
+  }catch(e){$('err').textContent='Gagal menghubungi server: '+e.message;return}
   if(d.error){$('err').textContent=d.error;return}
   $('diag').style.display='';
   $('diag').innerHTML=`Hasil diagnosis: <b>${d.diagnosis}</b><br><small>${d.diag_note}</small>`;
